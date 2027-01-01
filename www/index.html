@@ -1,11 +1,117 @@
 <!DOCTYPE html>
-<html>
+<html lang="ms">
 <head>
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0">
-    <meta http-equiv="Refresh" content="0; url='https://example.com/'" />
-    <script>window.location.replace("https://example.com/");</script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kamera Pengesan Objek</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:#fff;font-family:ui-monospace,Menlo,Consolas,monospace}
+video,canvas{position:fixed;inset:0;width:100%;height:100%}
+video{object-fit:cover}
+#status{position:fixed;left:10px;top:calc(10px + env(safe-area-inset-top));background:#000b;padding:6px 10px;font-size:13px}
+#panel{position:fixed;left:0;right:0;bottom:0;padding:10px 14px calc(14px + env(safe-area-inset-bottom));background:#000a;font-size:13px}
+input{width:100%}
+#start{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font:bold 18px inherit;padding:16px 28px;border:2px solid #2ee88a;background:#000;color:#2ee88a}
+</style>
 </head>
-<body style="margin:0;padding:0;background-color:#ffffff;display:flex;justify-content:center;align-items:center;height:100vh;font-family:sans-serif;">
-    Redirecting...
+<body>
+<video id="v" playsinline muted></video>
+<canvas id="c"></canvas>
+<div id="status">Tekan butang untuk mula</div>
+<button id="start">Buka kamera</button>
+<div id="panel">
+  <label for="cal">Laras jarak: <span id="calv">1.00</span>×</label>
+  <input id="cal" type="range" min="0.4" max="2.5" step="0.05" value="1">
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script>
+// [nama, saiz sebenar dalam meter, 'h' = ukur tinggi, 'm' = ukur sisi paling panjang]
+const O = {
+'person':['Orang',1.65,'h'],'bicycle':['Basikal',1.05,'h'],'car':['Kereta',1.5,'h'],'motorcycle':['Motor',1.15,'h'],
+'airplane':['Kapal terbang',30,'m'],'bus':['Bas',3.1,'h'],'train':['Kereta api',3.8,'h'],'truck':['Lori',2.8,'h'],'boat':['Bot',4,'m'],
+'traffic light':['Lampu isyarat',0.9,'h'],'fire hydrant':['Pili bomba',0.75,'h'],'stop sign':['Papan berhenti',0.75,'m'],
+'parking meter':['Meter parkir',1.2,'h'],'bench':['Bangku',1.5,'m'],'bird':['Burung',0.25,'m'],'cat':['Kucing',0.45,'m'],
+'dog':['Anjing',0.7,'m'],'horse':['Kuda',1.7,'h'],'sheep':['Biri-biri',1,'m'],'cow':['Lembu',1.4,'h'],'elephant':['Gajah',3,'h'],
+'bear':['Beruang',1.5,'m'],'zebra':['Kuda belang',1.5,'h'],'giraffe':['Zirafah',4.5,'h'],'backpack':['Beg galas',0.45,'m'],
+'umbrella':['Payung',1,'m'],'handbag':['Beg tangan',0.35,'m'],'tie':['Tali leher',0.5,'m'],'suitcase':['Bagasi',0.65,'m'],
+'frisbee':['Frisbee',0.27,'m'],'skis':['Ski',1.7,'m'],'snowboard':['Papan salji',1.5,'m'],'sports ball':['Bola',0.22,'m'],
+'kite':['Layang-layang',1,'m'],'baseball bat':['Kayu besbol',0.85,'m'],'baseball glove':['Sarung besbol',0.3,'m'],
+'skateboard':['Papan selaju',0.8,'m'],'surfboard':['Papan luncur',2,'m'],'tennis racket':['Raket',0.68,'m'],'bottle':['Botol',0.23,'h'],
+'wine glass':['Gelas wain',0.2,'h'],'cup':['Cawan',0.11,'h'],'fork':['Garpu',0.19,'m'],'knife':['Pisau',0.22,'m'],'spoon':['Sudu',0.18,'m'],
+'bowl':['Mangkuk',0.16,'m'],'banana':['Pisang',0.18,'m'],'apple':['Epal',0.08,'m'],'sandwich':['Sandwic',0.13,'m'],'orange':['Oren',0.08,'m'],
+'broccoli':['Brokoli',0.15,'m'],'carrot':['Lobak merah',0.18,'m'],'hot dog':['Hot dog',0.16,'m'],'pizza':['Pizza',0.3,'m'],
+'donut':['Donat',0.09,'m'],'cake':['Kek',0.25,'m'],'chair':['Kerusi',0.9,'h'],'couch':['Sofa',1.9,'m'],'potted plant':['Pokok pasu',0.5,'h'],
+'bed':['Katil',2,'m'],'dining table':['Meja',1.4,'m'],'toilet':['Tandas',0.75,'h'],'tv':['TV',1,'m'],'laptop':['Laptop',0.35,'m'],
+'mouse':['Tetikus',0.11,'m'],'remote':['Alat kawalan',0.17,'m'],'keyboard':['Papan kekunci',0.44,'m'],'cell phone':['Telefon',0.16,'m'],
+'microwave':['Ketuhar gelombang mikro',0.5,'m'],'oven':['Ketuhar',0.6,'m'],'toaster':['Pembakar roti',0.3,'m'],'sink':['Sinki',0.55,'m'],
+'refrigerator':['Peti sejuk',1.7,'h'],'book':['Buku',0.23,'m'],'clock':['Jam',0.3,'m'],'vase':['Pasu',0.3,'h'],'scissors':['Gunting',0.18,'m'],
+'teddy bear':['Patung beruang',0.4,'m'],'hair drier':['Pengering rambut',0.23,'m'],'toothbrush':['Berus gigi',0.19,'m']
+};
+const $ = id => document.getElementById(id);
+const v = $('v'), c = $('c'), g = c.getContext('2d'), cal = $('cal');
+try { cal.value = localStorage.getItem('cal') || 1; } catch(e) {}
+const showCal = () => $('calv').textContent = (+cal.value).toFixed(2);
+cal.oninput = () => { showCal(); try { localStorage.setItem('cal', cal.value); } catch(e) {} };
+showCal();
+
+let model;
+$('start').onclick = async () => {
+  $('start').hidden = true;
+  try {
+    $('status').textContent = 'Membuka kamera…';
+    v.srcObject = await navigator.mediaDevices.getUserMedia({
+      video:{facingMode:'environment', width:{ideal:1280}, height:{ideal:720}}, audio:false
+    });
+    await v.play();
+  } catch(e) {
+    return fail('Kamera tak boleh dibuka. Guna pautan https dan benarkan kamera.');
+  }
+  try {
+    $('status').textContent = 'Memuatkan AI (perlu internet)…';
+    model = await cocoSsd.load({base:'lite_mobilenet_v2'});
+  } catch(e) {
+    return fail('AI gagal dimuatkan. Semak internet dan cuba lagi.');
+  }
+  loop();
+};
+function fail(msg){ $('status').textContent = msg; $('start').hidden = false; }
+
+async function loop(){
+  try { draw(await model.detect(v, 20, 0.35)); } catch(e) { console.error(e); }
+  requestAnimationFrame(loop);
+}
+
+function draw(list){
+  const W = innerWidth, H = innerHeight, d = devicePixelRatio || 1;
+  c.width = W*d; c.height = H*d; g.setTransform(d,0,0,d,0,0);
+  const vw = v.videoWidth, vh = v.videoHeight;
+  const s = Math.max(W/vw, H/vh), ox = (W-vw*s)/2, oy = (H-vh*s)/2;
+  // panjang fokus anggaran (sudut pandang 68° pada sisi panjang)
+  const focal = Math.max(vw,vh) / 2 / Math.tan(34*Math.PI/180);
+  g.font = 'bold 15px monospace'; g.textBaseline = 'middle'; g.lineWidth = 2;
+
+  for (const p of list){
+    const [x,y,w,h] = p.bbox;
+    const [name,size,mode] = O[p.class] || [p.class,0.5,'m'];
+    const m = focal * size / (mode === 'h' ? h : Math.max(w,h)) * cal.value;
+    const cut = x <= 2 || y <= 2 || x+w >= vw-2 || y+h >= vh-2; // objek terpotong
+    const jarak = (cut ? '<' : '') + (m < 10 ? m.toFixed(1) : Math.round(m)) + 'm';
+    const col = p.class === 'person' ? '#ff2d5f' : '#2ee88a';
+    const X = ox+x*s, Y = oy+y*s, bw = w*s, bh = h*s;
+
+    g.strokeStyle = col; g.beginPath(); g.moveTo(W/2,0); g.lineTo(X+bw/2,Y); g.stroke();
+    g.strokeRect(X,Y,bw,bh);
+    const text = `${name} ${Math.round(p.score*100)}% ${jarak}`;
+    const tw = g.measureText(text).width + 10;
+    const tx = Math.max(0, Math.min(X, W-tw)), ty = Math.max(0, Y-24);
+    g.fillStyle = '#000c'; g.fillRect(tx,ty,tw,24);
+    g.fillStyle = col; g.fillText(text, tx+5, ty+12);
+  }
+  $('status').textContent = `${list.length} objek dikesan`;
+}
+</script>
 </body>
 </html>
